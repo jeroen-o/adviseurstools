@@ -32,11 +32,30 @@
     var t = opt.box3 ? (opt.aow ? '4' : '3') : (opt.aow ? '2' : '1');
     return rij(L.financieringslast[jaarOf(jaar)][t], inkomen)[kolom(toetsrentePct)];
   }
-  /** NHG-beheer: situatie 'paar_werk', 'alleen_aow', ... (prefix 'b3_' voor box 3). */
-  function beheerquote(situatie, inkomen, toetsrentePct) {
-    var T = D.nhg.beheer.tabellen[situatie];
+  /** Jaar van de NHG-beheertabel (Financieringslasttabel Beheer, V&N bijlage 5): een jaartal ('2026'/'2027') of een toetsdatum
+   *  (t/m 31-12-2026 → 2026, vanaf 1-1-2027 → 2027, zoals normjaar); leeg = normjaar van vandaag. Buiten de beschikbare jaren: dichtstbijzijnde. */
+  function beheerJaar(j) {
+    var T = D.nhg.beheer.tabellen, ks = Object.keys(T).sort();
+    if (j instanceof Date || (typeof j === 'string' && /^\d{4}-\d{2}-\d{2}/.test(j))) { var d = dagVan(typeof j === 'string' ? j.slice(0, 10) : j); j = d ? normjaar(d) : null; }
+    j = String(j || normjaar());
+    if (T[j]) return j;
+    return +j < +ks[0] ? ks[0] : ks[ks.length - 1];
+  }
+  function beheerTabellen(jaar) { return D.nhg.beheer.tabellen[beheerJaar(jaar)]; }
+  /** NHG-beheer: situatie 'paar_werk', 'alleen_aow', ... (prefix 'b3_' voor box 3); jaar of toetsdatum (zie beheerJaar). */
+  function beheerquote(situatie, inkomen, toetsrentePct, jaar) {
+    var T = beheerTabellen(jaar)[situatie];
     if (!T) throw new Error('Onbekende beheersituatie: ' + situatie);
     return rij(T, inkomen)[kolom(toetsrentePct)];
+  }
+  /** Beheerregels die per jaar verschillen (V&N 2027 D.6.3.5 partneralimentatie < 3 jaar, D.6.5 oplopende erfpachtcanon). */
+  function beheerRegels(jaar) { var P = D.nhg.beheer.regels.per_jaar || {}; return P[beheerJaar(jaar)] || {}; }
+  /** Meldingen voor de beheertoets bij de regels die per jaar verschillen (V&N 2027 D.6.5 erfpacht, D.6.3.5 partneralimentatie); leeg in 2026. */
+  function beheerRegelMeldingen(jaar) {
+    var r = beheerRegels(jaar), j = beheerJaar(jaar), m = [];
+    if (r.erfpacht_oplopend_gemiddelde_jaren) m.push('Oplopende erfpachtcanon (niet door indexatie of herziening): reken met de gemiddelde canon over de eerste ' + r.erfpacht_oplopend_gemiddelde_jaren + ' jaar (NHG V&N ' + j + ' D.6.5).');
+    if (r.partneralimentatie_korter_dan_3_jaar_telt) m.push('Ontvangen partneralimentatie telt bij beheer mee zolang er recht op is, ook als dat korter is dan 3 jaar (NHG V&N ' + j + ' D.6.3.5).');
+    return m;
   }
   /** Toetsrente: RVP korter dan 10 jaar → minimaal 5%, anders de werkelijke rente. */
   function toetsrente(rentePct, rvpJaren) {
@@ -82,8 +101,9 @@
     var vol3 = s3 >= 1;
     var maxLast = ink * (vol3 ? q3 : q1) / 100 / 12;
     var fBr = vol3 ? 1 : studieschuldFactor(tr);
+    // funderingMnd: financieringslast van de indicatieve herstelkosten (NHG V&N 2027 C.7.16.3, zie fundering()), niet gebruteerd
     var verpl = (o.studieschuldMnd || 0) * fBr + (o.kredietLimiet || 0) * L.krediet_maandlast_pct_limiet / 100
-      + (o.erfpachtMnd || 0) + (o.overigeLastenMnd || 0) * fBr;
+      + (o.erfpachtMnd || 0) + (o.overigeLastenMnd || 0) * fBr + (o.funderingMnd || 0);
     var beschikbaar = Math.max(0, maxLast - verpl);
     var verh = q3 > 0 ? q1 / q3 : 1, factorLast = vol3 ? 1 : (1 - s3) + s3 * verh;
     var opInkomen = (B3 > 0 && !vol3) ? Math.max(0, beschikbaar * annuiteitFactor(tr) - B3 * (verh - 1))
@@ -91,14 +111,15 @@
     var lab = labelAankoop(o.label), verd = Math.min(o.verduurzaming || 0, o.verduurzaming ? energiebesparend(o.label) : 0);
     var alleen = alleenstaandenbedrag(jaar, ink, o.aow, o.aanvragers || 1);
     return { jaar: jaar, toetsrente: tr, kolom: L.rentekolommen.labels[kolom(tr)], woonquote: q1, woonquoteBox3: q3,
-      toetsinkomen: ink, maxMaandlast: maxLast, verplichtingenMnd: verpl, opInkomen: opInkomen,
+      toetsinkomen: ink, maxMaandlast: maxLast, verplichtingenMnd: verpl, funderingMnd: o.funderingMnd || 0, opInkomen: opInkomen,
       labelBedrag: lab, verduurzamingBedrag: verd, alleenstaandenbedrag: alleen,
       totaal: opInkomen + lab + verd + alleen };
   }
 
   /**
    * Maximale hypotheek volgens de NHG-beheercriteria (V&N D.6) — alleen voor een bestaande lening met NHG.
-   * opt: {inkomen, rente (huidige gewogen rente, %), aanvragers (1|2), aow (alle aanvragers AOW),
+   * opt: {jaar of toetsdatum (beheertabel van dat jaar, zie beheerJaar; leeg = normjaar van vandaag),
+   *       inkomen, rente (huidige gewogen rente, %), aanvragers (1|2), aow (alle aanvragers AOW),
    *       zonderWerk, box3Aandeel (0..1), verplichtingenMnd (werkelijk, niet gebruteerd),
    *       lastPerEuro (werkelijke maandlast per € 1 hoofdsom; leeg = 50% aflossingsvrij + 50% annuïtair 30 jaar)}
    * Pensioen telt alleen als de AOW binnen 36 maanden ligt (beheerAowBinnen): reken dan ook met het inkomen vanaf AOW en aow:true
@@ -108,12 +129,13 @@
     var tr = rond3(o.rente), r = tr / 100 / 12, R = D.nhg.beheer.regels.aanname_zonder_leningdelen;
     var sit = ((o.aanvragers || 1) > 1 ? 'paar' : 'alleen') + '_' + (o.aow ? 'aow' : (o.zonderWerk ? 'zonderwerk' : 'werk'));
     var s3 = Math.min(1, Math.max(0, o.box3Aandeel || 0));
-    var q1 = beheerquote(sit, o.inkomen, tr), q3 = beheerquote('b3_' + sit, o.inkomen, tr);
+    var bj = beheerJaar(o.jaar || o.toetsdatum);
+    var q1 = beheerquote(sit, o.inkomen, tr, bj), q3 = beheerquote('b3_' + sit, o.inkomen, tr, bj);
     var q = s3 >= 1 ? q3 : q1, maxLast = (o.inkomen || 0) * q / 100 / 12;
     var lpe = o.lastPerEuro || (R.aflossingsvrij_aandeel * r + (1 - R.aflossingsvrij_aandeel) / annuiteitFactor(tr, R.annuitair_looptijd_maanden));
     var factorLast = s3 >= 1 ? 1 : (1 - s3) + s3 * (q3 > 0 ? q1 / q3 : 1);
     var beschikbaar = Math.max(0, maxLast - (o.verplichtingenMnd || 0));
-    return { tabel: sit, toetsrente: tr, kolom: L.rentekolommen.labels[kolom(tr)], woonquote: q, woonquoteBox3: q3,
+    return { jaar: bj, tabel: sit, toetsrente: tr, kolom: L.rentekolommen.labels[kolom(tr)], woonquote: q, woonquoteBox3: q3,
       maxMaandlast: maxLast, lastPerEuro: lpe, aanname5050: !o.lastPerEuro, totaal: beschikbaar / (lpe * factorLast) };
   }
 
@@ -136,6 +158,83 @@
     var a = dagVan(toetsdatum), b = dagVan(aowDatum); if (!a || !b || b <= a) return false;
     if (looptijdMaanden != null && b >= new Date(a.getFullYear(), a.getMonth() + looptijdMaanden, a.getDate())) return false;
     return beheerMaanden(a, b) <= D.nhg.beheer.regels.pensioen_binnen_maanden;
+  }
+
+  /**
+   * Funderingsrisico (NHG V&N 2027 C.7.16.3, C.5.2): bij een hoog funderingsrisico gaat de financieringslast van de indicatieve
+   * herstelkosten (annuïtair 30 jaar tegen de AFM-toetsrente) af van de maximaal toegestane financieringslast.
+   * o: {jaar|toetsdatum, nhg (true = lening met NHG), klasse ('' | 'ABC' | 'D' | 'E'; funderingsrisico-inschatting taxatierapport),
+   *     uitkomst ('' nog niet bekend | 'hoog' verkennend 'hoog' / uitgebreid 'onvoldoende' of 'slecht' | 'laag' laag of gemiddeld | 'direct' direct herstel),
+   *     herstelkosten (€, gemiddelde van de bandbreedte), eigenMiddelen (€ beschikbaar voor toekomstig herstel; boven € 25.000 mag eraf),
+   *     soort ('aankoop' (standaard, ook verhogen/oversluiten) | 'zuiver' (zuiver oversluiten: beperkte toets) | 'oha' | 'beheer'),
+   *     toepassen (alleen bij soort 'oha': de geldverstrekker mag zelf bepalen, D.4.2.2 / C.7.16.3)}
+   * Uitkomst: {regel (regel van toepassing in dit jaar), telt, bedrag, maandlast, onderzoekVerplicht, meldingen[]}. Leeg = geen effect.
+   */
+  function fundering(o) {
+    o = o || {};
+    var jaar = beheerJaar(o.jaar || o.toetsdatum), R = (D.nhg[jaar] || {}).funderingsrisico, kl = String(o.klasse || '').toUpperCase();
+    var hk = Math.max(0, +o.herstelkosten || 0), uit = o.uitkomst || '', m = [];
+    var res = { jaar: jaar, regel: !!R, telt: false, bedrag: 0, maandlast: 0, onderzoekVerplicht: false, meldingen: m };
+    if (!kl && !hk) return res;
+    if (!R) { m.push('De NHG-regels voor funderingsrisico gelden vanaf 1 januari 2027 (V&N 2027 C.7.16.3); bij normjaar ' + jaar + ' geen effect.'); return res; }
+    var DE = R.onderzoek_verplicht_klassen.indexOf(kl) >= 0;
+    res.onderzoekVerplicht = DE;
+    if (DE) m.push('Funderingsrisico-inschatting ' + kl + ': een verkennend funderingsonderzoek (of uitgebreid onderzoek) is verplicht (NHG V&N 2027 C.5.2' + (o.soort === 'oha' ? ', D.4.1' : '') + ').');
+    if (!o.nhg) { m.push('Zonder NHG is dit geen NHG-eis; de geldverstrekker kan eigen beleid hebben. Geen effect op het maximum.'); return res; }
+    if (o.soort === 'beheer') { m.push('NHG-beheercriteria: met funderingsrisico wordt geen rekening gehouden (V&N 2027 D.6.2); een uitzondering kan bij NHG worden aangevraagd (D.6.7).'); return res; }
+    if (o.soort === 'zuiver') { m.push('Zuiver oversluiten: alleen een beperkte toets (V&N 2027 D.2.4); de herstelkosten tellen niet mee.'); return res; }
+    if (!DE) { if (hk) m.push('Risicoklasse A, B, C of geen inschatting: geen aanvullende eisen, de herstelkosten tellen niet mee.'); return res; }
+    if (uit === 'laag') { m.push('Uitkomst onderzoek laag of gemiddeld: geen aanvullende eisen (geen hoog funderingsrisico).'); return res; }
+    if (uit === 'direct') { m.push('Direct funderingsherstel: geldt als kwaliteitsverbetering (bouwdepot, marktwaarde na herstel); de herstelkosten worden niet apart getoetst (C.7.16.3).'); return res; }
+    if (!hk) { m.push('Vul de indicatieve herstelkosten in (taxatierapport, onderdeel Fundering: gemiddelde van de bandbreedte of het bedrag van NWWI).'); return res; }
+    var vrij = Math.max(0, (+o.eigenMiddelen || 0) - R.eigen_middelen_vrijstelling);
+    res.bedrag = Math.max(0, hk - vrij);
+    res.maandlast = res.bedrag / annuiteitFactor(L.toetsrente.minimum, R.looptijd_maanden);
+    var eur = function (v) { return '€ ' + Math.round(v).toLocaleString('nl-NL'); };
+    var oms = 'indicatieve herstelkosten ' + eur(res.bedrag) + (vrij ? ' (na aftrek van ' + eur(vrij) + ' eigen middelen boven ' + eur(R.eigen_middelen_vrijstelling) + ')' : '') +
+      ' → financieringslast ' + eur(res.maandlast) + ' p/m (annuïtair ' + (R.looptijd_maanden / 12) + ' jaar, AFM-toetsrente ' + String(L.toetsrente.minimum).replace('.', ',') + '%)';
+    if (o.soort === 'oha' && !o.toepassen) { res.maandlastOptioneel = res.maandlast; res.maandlast = 0; res.bedrag = 0; m.push('Ontslag hoofdelijke aansprakelijkheid: de geldverstrekker mag zelf bepalen of de herstelkosten meetellen (V&N 2027 C.7.16.3, D.4.2.2); nu niet meegeteld (' + oms + ').'); return res; }
+    res.telt = true;
+    m.push((uit === 'hoog' ? 'Hoog funderingsrisico' : 'Uitkomst onderzoek nog niet bekend, voorzichtig gerekend als hoog funderingsrisico') + ': ' + oms + ', in mindering op de maximaal toegestane financieringslast (NHG V&N 2027 C.7.16.3).');
+    if (uit === 'hoog') m.push('Bij een hoog funderingsrisico is een hybride taxatie niet mogelijk (C.5.1).');
+    return res;
+  }
+  /** Standaard Energiebespaarbudget (NHG V&N 2027 C.6.1.2): label E/F/G, geen appartementsrecht, lening met NHG → minimaal € 20.000
+   *  (of het lagere maximum) lenen voor energiebesparende voorzieningen, tenzij de consument de 'Verklaring geen gebruik verduurzamingsbudget' tekent.
+   *  o: {jaar, nhg, label, appartement, verduurzaming (bedrag of true)} → {regel, geldt, bedrag, melding} */
+  function ebbStandaard(o) {
+    o = o || {}; var jaar = beheerJaar(o.jaar || o.toetsdatum), R = (D.nhg[jaar] || {}).ebb_standaard;
+    var lab = String(o.label || '').toUpperCase().replace(/\s/g, ''), efg = labelCode(lab) === 'EFG' && lab !== '' && lab !== 'GEEN';
+    var res = { jaar: jaar, regel: !!R, geldt: false, bedrag: 0, melding: '' };
+    if (!R || !o.nhg || !efg || o.appartement) return res;
+    res.geldt = true; res.bedrag = R.bedrag;
+    res.melding = 'NHG ' + jaar + ' (V&N C.6.1.2): bij energielabel E, F of G (geen appartementsrecht) is een lening met NHG alleen mogelijk als minimaal € ' +
+      R.bedrag.toLocaleString('nl-NL') + ' voor energiebesparende voorzieningen wordt geleend (of het lagere maximum volgens de leennormen), tenzij de consument de \'Verklaring geen gebruik verduurzamingsbudget\' tekent. Bouwdepot; niet binnen 2 jaar begonnen = aflossen.';
+    return res;
+  }
+  /** Financieel kwetsbaar huishouden (NHG V&N 2027 D.4.2.2, D.5.5.4, D.6.2): 4 of meer kinderen → extra beoordeling, ongeacht het toetsinkomen. */
+  function kwetsbaarKinderen(jaar, kinderen) {
+    var g = (D.nhg[beheerJaar(jaar)] || {}).kwetsbaar_kinderen_vanaf;
+    if (!g || (+kinderen || 0) < g) return '';
+    return 'NHG (V&N ' + beheerJaar(jaar) + ' D.4.2.2, D.5.5.4, D.6.2): huishouden met ' + g + ' of meer kinderen: stel vast of naast de financieringslast voldoende ruimte is voor de basisuitgaven van het gezin (extra beoordeling, ongeacht het toetsinkomen; geldt bij de beheertabel).';
+  }
+
+  /** HTML-meldingen (zelfde opmaak in elke tool) voor funderingsrisico en standaard EBB. fund = fundering(), ebb = ebbStandaard(),
+   *  effect = verlaging van het maximum door de herstelkosten (€, optioneel). Leeg als er niets te melden is. */
+  function nhg2027Html(fund, ebb, effect) {
+    var box = function (kl, titel, inhoud) {
+      var c = { info: ['#eaf2fb', '#1f4e79', '#4a7fb5'], let: ['#fff6e5', '#5a3b00', '#b9771f'] }[kl];
+      return '<div class="nhg27-melding" role="note" style="margin-top:10px;padding:10px 12px;border-left:4px solid ' + c[2] + ';background:' + c[0] + ';color:' + c[1] +
+        ';border-radius:6px;font-size:13px;line-height:1.5;text-align:left"><strong>' + titel + '</strong> ' + inhoud + '</div>';
+    };
+    var eur = function (v) { return '€ ' + Math.round(v).toLocaleString('nl-NL'); }, h = '';
+    if (fund && fund.meldingen && fund.meldingen.length) {
+      var lijst = fund.meldingen.map(function (x) { return '<li>' + x + '</li>'; }).join('');
+      if (fund.telt && effect > 0) lijst += '<li><strong>Effect: maximum ca. ' + eur(effect) + ' lager</strong> (' + eur(fund.maandlast) + ' p/m minder toegestane financieringslast).</li>';
+      h += box(fund.telt || fund.onderzoekVerplicht ? 'let' : 'info', 'Funderingsrisico (NHG V&N ' + fund.jaar + ')', '<ul style="margin:4px 0 0 18px;padding:0">' + lijst + '</ul>');
+    }
+    if (ebb && ebb.geldt) h += box('info', 'Standaard Energiebespaarbudget (NHG V&N ' + ebb.jaar + ' C.6.1.2)', ebb.melding);
+    return h;
   }
 
   // ── AOW ──
@@ -171,7 +270,8 @@
 
   root.ATNormen = {
     data: D, versie: D.versie, normjaar: normjaar, kolom: kolom, kolomLabel: function (tr) { return L.rentekolommen.labels[kolom(tr)]; },
-    woonquote: woonquote, beheerquote: beheerquote, toetsrente: toetsrente, annuiteitFactor: annuiteitFactor,
+    woonquote: woonquote, beheerquote: beheerquote, beheerJaar: beheerJaar, beheerTabellen: beheerTabellen, beheerRegels: beheerRegels, beheerRegelMeldingen: beheerRegelMeldingen,
+    fundering: fundering, ebbStandaard: ebbStandaard, nhg2027Html: nhg2027Html, kwetsbaarKinderen: kwetsbaarKinderen, labelCode: labelCode, toetsrente: toetsrente, annuiteitFactor: annuiteitFactor,
     studieschuldFactor: studieschuldFactor, alleenstaandenbedrag: alleenstaandenbedrag, labelAankoop: labelAankoop,
     energiebesparend: energiebesparend, nhg: nhg, maxHypotheek: maxHypotheek, maxHypotheekBeheer: maxHypotheekBeheer, beheerMaanden: beheerMaanden, beheerAowBinnen: beheerAowBinnen, aowDatum: aowDatum,
     box1Belasting: box1Belasting, aftrekTarief: aftrekTarief, eigenwoningforfait: eigenwoningforfait,

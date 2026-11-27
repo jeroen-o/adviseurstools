@@ -45,9 +45,29 @@ def controleer(n):
                 fout(f'{k} ontbreekt voor {jaar}')
         if jaar not in n['nhg']:
             fout(f'NHG ontbreekt voor {jaar}')
-    for k, T in n['nhg']['beheer']['tabellen'].items():
-        if len(T['incomes']) != len(T['matrix']) or any(len(r) != nk for r in T['matrix']):
-            fout(f'beheertabel {k} onvolledig')
+    bt = n['nhg']['beheer']['tabellen']  # per jaar: tabellen[jaar][situatie]
+    sleutels = None
+    for bj, tabs in bt.items():
+        if not re.fullmatch(r'\d{4}', bj):
+            fout(f'nhg.beheer.tabellen: sleutel {bj} is geen jaartal (verwacht tabellen[jaar][situatie])')
+        if sleutels is not None and set(tabs) != sleutels:
+            fout(f'beheertabellen {bj}: andere situaties dan de andere jaren')
+        sleutels = set(tabs)
+        for k, T in tabs.items():
+            inc = T['incomes']
+            if inc != sorted(inc) or len(inc) != len(T['matrix']) or any(len(r) != nk or any(not (0 < v < 100) for v in r) for r in T['matrix']):
+                fout(f'beheertabel {bj}/{k} onvolledig of niet oplopend')
+    for jaar in ln['financieringslast']:
+        if jaar not in bt:
+            fout(f'beheertabellen ontbreken voor {jaar}')
+
+
+def beheer_jaar(n, jaar):
+    """Beheer voor één normjaar in api/normen-<jaar>.json: tabellen[situatie] en bron van dat jaar."""
+    b = n['nhg']['beheer']
+    r = dict(b['regels']); pj = r.pop('per_jaar', {}); r.update(pj.get(jaar, {}))
+    return {'jaar': jaar, 'bron': b['bron'][jaar] if isinstance(b['bron'], dict) else b['bron'],
+            'regels': r, 'tabellen': b['tabellen'][jaar]}
 
 
 def main():
@@ -72,7 +92,7 @@ def main():
             'alleenstaandenbedrag': ln['alleenstaandenbedrag'][jaar],
             'energielabel_aankoop': ln['energielabel_aankoop'],
             'energiebesparende_voorzieningen': ln['energiebesparende_voorzieningen'],
-            'nhg': n['nhg'][jaar], 'nhg_beheer': n['nhg']['beheer'], 'pensioentoets': n.get('pensioentoets'), 'fiscaal': n['fiscaal'].get(jaar) or n['fiscaal'][max(n['fiscaal'])],
+            'nhg': n['nhg'][jaar], 'nhg_beheer': beheer_jaar(n, jaar), 'pensioentoets': n.get('pensioentoets'), 'fiscaal': n['fiscaal'].get(jaar) or n['fiscaal'][max(n['fiscaal'])],
         }
         open(os.path.join(ROOT, 'api', f'normen-{jaar}.json'), 'w', encoding='utf-8').write(compact(sub))
     lib = open(LIB, encoding='utf-8').read().replace('/*@DATA*/null', compact(n))
