@@ -212,11 +212,19 @@
       R.bedrag.toLocaleString('nl-NL') + ' voor energiebesparende voorzieningen wordt geleend (of het lagere maximum volgens de leennormen), tenzij de consument de \'Verklaring geen gebruik verduurzamingsbudget\' tekent. Bouwdepot; niet binnen 2 jaar begonnen = aflossen.';
     return res;
   }
-  /** Financieel kwetsbaar huishouden (NHG V&N 2027 D.4.2.2, D.5.5.4, D.6.2): 4 of meer kinderen → extra beoordeling, ongeacht het toetsinkomen. */
-  function kwetsbaarKinderen(jaar, kinderen) {
-    var g = (D.nhg[beheerJaar(jaar)] || {}).kwetsbaar_kinderen_vanaf;
-    if (!g || (+kinderen || 0) < g) return '';
-    return 'NHG (V&N ' + beheerJaar(jaar) + ' D.4.2.2, D.5.5.4, D.6.2): huishouden met ' + g + ' of meer kinderen: stel vast of naast de financieringslast voldoende ruimte is voor de basisuitgaven van het gezin (extra beoordeling, ongeacht het toetsinkomen; geldt bij de beheertabel).';
+  /** Financieel kwetsbaar huishouden bij de Financieringslasttabel Beheer (NHG V&N D.4.2.2, D.5.5.4, D.6.2), per normjaar:
+   *  2026 (V&N 2026-1): 2 kinderen en (gezamenlijk) toetsinkomen tot € 25.000, of 3+ kinderen en toetsinkomen tot € 30.000;
+   *  2027: 4 of meer kinderen, ongeacht het toetsinkomen. toetsinkomen = (gezamenlijk) toetsinkomen van de beheertoets.
+   *  Geeft de meldtekst of '' (ook als het toetsinkomen voor 2026 ontbreekt). */
+  function kwetsbaarKinderen(jaar, kinderen, toetsinkomen) {
+    var j = beheerJaar(jaar), H = D.nhg[j] || {}, k = +kinderen || 0, eind = ': stel vast of naast de financieringslast voldoende ruimte is voor de basisuitgaven van het gezin (extra beoordeling bij de beheertabel; deze huishoudsituaties zijn financieel extra kwetsbaar).';
+    var g = H.kwetsbaar_kinderen_vanaf;
+    if (g) return k >= g ? 'NHG (V&N ' + j + ' D.4.2.2, D.5.5.4, D.6.2): huishouden met ' + g + ' of meer kinderen, ongeacht het toetsinkomen' + eind : '';
+    var T = ((H.kwetsbaar || {}).drempels_toetsinkomen || []).filter(function (d) { return k >= d.kinderen_vanaf; })
+      .sort(function (a, b) { return b.kinderen_vanaf - a.kinderen_vanaf; })[0];
+    if (!T || toetsinkomen == null || isNaN(+toetsinkomen) || +toetsinkomen >= T.inkomen_tot) return '';
+    return 'NHG (V&N ' + j + '-1 D.4.2.2, D.5.5.4, D.6.2): huishouden met ' + (T.kinderen_vanaf >= 3 ? T.kinderen_vanaf + ' of meer' : T.kinderen_vanaf) + ' kinderen en een (gezamenlijk) toetsinkomen tot € ' +
+      T.inkomen_tot.toLocaleString('nl-NL') + eind;
   }
 
   /** HTML-meldingen (zelfde opmaak in elke tool) voor funderingsrisico en standaard EBB. fund = fundering(), ebb = ebbStandaard(),
