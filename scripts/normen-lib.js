@@ -8,11 +8,13 @@
   var D = /*@DATA*/null;
   var L = D.leennormen;
 
-  function normjaar(datum) {
-    var d = datum ? new Date(datum) : new Date();
-    var grens = new Date(D.standaard_normjaar.tot_en_met + 'T23:59:59');
-    return d <= grens ? D.standaard_normjaar.jaar : D.standaard_normjaar.daarna;
-  }
+  /** Normjaar van de leennormen en NHG: altijd het ene normjaar uit normen.json (2027). De normen 2026 zijn verwijderd;
+   *  een datum (of een opgeslagen normjaar 2026) geeft hetzelfde normjaar. */
+  function normjaar() { return String(D.standaard_normjaar.jaar); }
+  /** true als een (opgeslagen) normjaar niet (meer) in normen.json staat, bv. een dossier dat met de normen 2026 is berekend. */
+  function normjaarVervallen(j) { return j != null && j !== '' && !L.financieringslast[String(j)]; }
+  /** Korte melding voor een dossier dat met een vervallen normjaar is opgeslagen ('' als er niets te melden is). */
+  function normjaarMelding(j) { return normjaarVervallen(j) ? 'Dit dossier was berekend met de normen ' + j + '; nu herberekend met de normen ' + normjaar() + '.' : ''; }
   function jaarOf(j) { j = String(j || normjaar()); return L.financieringslast[j] ? j : normjaar(); }
   // toetsrente in procenten, afgerond op 3 decimalen
   function rond3(p) { return Math.round((+p || 0) * 1000) / 1000; }
@@ -32,14 +34,13 @@
     var t = opt.box3 ? (opt.aow ? '4' : '3') : (opt.aow ? '2' : '1');
     return rij(L.financieringslast[jaarOf(jaar)][t], inkomen)[kolom(toetsrentePct)];
   }
-  /** Jaar van de NHG-beheertabel (Financieringslasttabel Beheer, V&N bijlage 5): een jaartal ('2026'/'2027') of een toetsdatum
-   *  (t/m 31-12-2026 → 2026, vanaf 1-1-2027 → 2027, zoals normjaar); leeg = normjaar van vandaag. Buiten de beschikbare jaren: dichtstbijzijnde. */
+  /** Jaar van de NHG-beheertabel (Financieringslasttabel Beheer, V&N 2027 bijlage 5): een jaartal of een toetsdatum geeft het
+   *  normjaar (2027); een jaar dat niet (meer) in normen.json staat ook. */
   function beheerJaar(j) {
-    var T = D.nhg.beheer.tabellen, ks = Object.keys(T).sort();
-    if (j instanceof Date || (typeof j === 'string' && /^\d{4}-\d{2}-\d{2}/.test(j))) { var d = dagVan(typeof j === 'string' ? j.slice(0, 10) : j); j = d ? normjaar(d) : null; }
+    var T = D.nhg.beheer.tabellen;
+    if (j instanceof Date || (typeof j === 'string' && /^\d{4}-\d{2}-\d{2}/.test(j))) j = null;
     j = String(j || normjaar());
-    if (T[j]) return j;
-    return +j < +ks[0] ? ks[0] : ks[ks.length - 1];
+    return T[j] ? j : (T[normjaar()] ? normjaar() : Object.keys(T).sort().pop());
   }
   function beheerTabellen(jaar) { return D.nhg.beheer.tabellen[beheerJaar(jaar)]; }
   /** NHG-beheer: situatie 'paar_werk', 'alleen_aow', ... (prefix 'b3_' voor box 3); jaar of toetsdatum (zie beheerJaar). */
@@ -50,7 +51,7 @@
   }
   /** Beheerregels die per jaar verschillen (V&N 2027 D.6.3.5 partneralimentatie < 3 jaar, D.6.5 oplopende erfpachtcanon). */
   function beheerRegels(jaar) { var P = D.nhg.beheer.regels.per_jaar || {}; return P[beheerJaar(jaar)] || {}; }
-  /** Meldingen voor de beheertoets bij de regels die per jaar verschillen (V&N 2027 D.6.5 erfpacht, D.6.3.5 partneralimentatie); leeg in 2026. */
+  /** Meldingen voor de beheertoets bij de regels uit V&N 2027 D.6.5 (oplopende erfpacht) en D.6.3.5 (partneralimentatie). */
   function beheerRegelMeldingen(jaar) {
     var r = beheerRegels(jaar), j = beheerJaar(jaar), m = [];
     if (r.erfpacht_oplopend_gemiddelde_jaren) m.push('Oplopende erfpachtcanon (niet door indexatie of herziening): reken met de gemiddelde canon over de eerste ' + r.erfpacht_oplopend_gemiddelde_jaren + ' jaar (NHG V&N ' + j + ' D.6.5).');
@@ -176,7 +177,7 @@
     var hk = Math.max(0, +o.herstelkosten || 0), uit = o.uitkomst || '', m = [];
     var res = { jaar: jaar, regel: !!R, telt: false, bedrag: 0, maandlast: 0, onderzoekVerplicht: false, meldingen: m };
     if (!kl && !hk) return res;
-    if (!R) { m.push('De NHG-regels voor funderingsrisico gelden vanaf 1 januari 2027 (V&N 2027 C.7.16.3); bij normjaar ' + jaar + ' geen effect.'); return res; }
+    if (!R) return res;
     var DE = R.onderzoek_verplicht_klassen.indexOf(kl) >= 0;
     res.onderzoekVerplicht = DE;
     if (DE) m.push('Funderingsrisico-inschatting ' + kl + ': een verkennend funderingsonderzoek (of uitgebreid onderzoek) is verplicht (NHG V&N 2027 C.5.2' + (o.soort === 'oha' ? ', D.4.1' : '') + ').');
@@ -212,19 +213,12 @@
       R.bedrag.toLocaleString('nl-NL') + ' voor energiebesparende voorzieningen wordt geleend (of het lagere maximum volgens de leennormen), tenzij de consument de \'Verklaring geen gebruik verduurzamingsbudget\' tekent. Bouwdepot; niet binnen 2 jaar begonnen = aflossen.';
     return res;
   }
-  /** Financieel kwetsbaar huishouden bij de Financieringslasttabel Beheer (NHG V&N D.4.2.2, D.5.5.4, D.6.2), per normjaar:
-   *  2026 (V&N 2026-1): 2 kinderen en (gezamenlijk) toetsinkomen tot € 25.000, of 3+ kinderen en toetsinkomen tot € 30.000;
-   *  2027: 4 of meer kinderen, ongeacht het toetsinkomen. toetsinkomen = (gezamenlijk) toetsinkomen van de beheertoets.
-   *  Geeft de meldtekst of '' (ook als het toetsinkomen voor 2026 ontbreekt). */
-  function kwetsbaarKinderen(jaar, kinderen, toetsinkomen) {
-    var j = beheerJaar(jaar), H = D.nhg[j] || {}, k = +kinderen || 0, eind = ': stel vast of naast de financieringslast voldoende ruimte is voor de basisuitgaven van het gezin (extra beoordeling bij de beheertabel; deze huishoudsituaties zijn financieel extra kwetsbaar).';
-    var g = H.kwetsbaar_kinderen_vanaf;
-    if (g) return k >= g ? 'NHG (V&N ' + j + ' D.4.2.2, D.5.5.4, D.6.2): huishouden met ' + g + ' of meer kinderen, ongeacht het toetsinkomen' + eind : '';
-    var T = ((H.kwetsbaar || {}).drempels_toetsinkomen || []).filter(function (d) { return k >= d.kinderen_vanaf; })
-      .sort(function (a, b) { return b.kinderen_vanaf - a.kinderen_vanaf; })[0];
-    if (!T || toetsinkomen == null || isNaN(+toetsinkomen) || +toetsinkomen >= T.inkomen_tot) return '';
-    return 'NHG (V&N ' + j + '-1 D.4.2.2, D.5.5.4, D.6.2): huishouden met ' + (T.kinderen_vanaf >= 3 ? T.kinderen_vanaf + ' of meer' : T.kinderen_vanaf) + ' kinderen en een (gezamenlijk) toetsinkomen tot € ' +
-      T.inkomen_tot.toLocaleString('nl-NL') + eind;
+  /** Financieel kwetsbaar huishouden bij de Financieringslasttabel Beheer (NHG V&N 2027 D.4.2.2, D.5.5.4, D.6.2): 4 of meer kinderen,
+   *  ongeacht het toetsinkomen (het derde argument wordt niet meer gebruikt). Geeft de meldtekst of ''. */
+  function kwetsbaarKinderen(jaar, kinderen) {
+    var j = beheerJaar(jaar), H = D.nhg[j] || {}, k = +kinderen || 0, g = H.kwetsbaar_kinderen_vanaf;
+    if (!g || k < g) return '';
+    return 'NHG (V&N ' + j + ' D.4.2.2, D.5.5.4, D.6.2): huishouden met ' + g + ' of meer kinderen, ongeacht het toetsinkomen: stel vast of naast de financieringslast voldoende ruimte is voor de basisuitgaven van het gezin (extra beoordeling bij de beheertabel; deze huishoudsituaties zijn financieel extra kwetsbaar).';
   }
 
   /** HTML-meldingen (zelfde opmaak in elke tool) voor funderingsrisico en standaard EBB. fund = fundering(), ebb = ebbStandaard(),
@@ -277,7 +271,7 @@
   }
 
   root.ATNormen = {
-    data: D, versie: D.versie, normjaar: normjaar, kolom: kolom, kolomLabel: function (tr) { return L.rentekolommen.labels[kolom(tr)]; },
+    data: D, versie: D.versie, normjaar: normjaar, normjaarVervallen: normjaarVervallen, normjaarMelding: normjaarMelding, kolom: kolom, kolomLabel: function (tr) { return L.rentekolommen.labels[kolom(tr)]; },
     woonquote: woonquote, beheerquote: beheerquote, beheerJaar: beheerJaar, beheerTabellen: beheerTabellen, beheerRegels: beheerRegels, beheerRegelMeldingen: beheerRegelMeldingen,
     fundering: fundering, ebbStandaard: ebbStandaard, nhg2027Html: nhg2027Html, kwetsbaarKinderen: kwetsbaarKinderen, labelCode: labelCode, toetsrente: toetsrente, annuiteitFactor: annuiteitFactor,
     studieschuldFactor: studieschuldFactor, alleenstaandenbedrag: alleenstaandenbedrag, labelAankoop: labelAankoop,

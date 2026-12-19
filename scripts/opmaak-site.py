@@ -200,7 +200,7 @@ def home():
     main = f'''<main class="home">
   <section class="hhero"><div class="wrap">
     <h1>Wat wil je berekenen?</h1>
-    <p class="hh-sub">{sum(tellingen.values())} rekentools voor hypotheek, krediet, verzekeringen en pensioen — normen 2026.</p>
+    <p class="hh-sub">{sum(tellingen.values())} rekentools voor hypotheek, krediet, verzekeringen en pensioen — normen 2027.</p>
     <div id="zoekplek"></div>
     <div class="chips">{chips}</div>
   </div></section>
@@ -226,15 +226,16 @@ def home():
   <section class="wrap hsec hlet"><h2>Goed om te weten</h2><div class="letgrid">
     <div><b>Fictieve testgegevens</b><p>Gebruik voor je eigen veiligheid alleen fictieve gegevens. Alles wordt in je browser berekend.</p></div>
     <div><b>Indicatief</b><p>De tools zijn volop in ontwikkeling. Slimme techniek, maar reken het altijd zelf even na.</p></div>
-    <div><b>Normen 2026</b><p>Leennormen, NHG en fiscale waarden zijn bijgewerkt naar 2026.</p></div>
-    <div class="let27"><b>Nieuw: normen 2027</b><p>In elke hypotheektool kies je normjaar 2026 of 2027; vanaf 1 januari 2027 staat 2027 vanzelf aan. Wat verandert er?</p>
+    <div><b>Normen 2027</b><p>De hypotheektools rekenen met de leennormen 2027 (Trhk 2027, Nibud) en NHG Voorwaarden &amp; Normen 2027. Fiscale waarden: 2026.</p></div>
+    <div class="let27"><b>Nieuw: normen 2027</b><p>Wat verandert er?</p>
       <ul>
         <li><b>Hogere woonquotes</b>, dus meer leenruimte: bijvoorbeeld € 80.000 inkomen bij 4,17% rente van 26,3% naar 26,8% (ca. + € 6.850).</li>
-        <li><b>Alleenstaandenbedrag</b> € 18.000 bij een toetsinkomen boven € 31.000 (2026: € 17.000 boven € 30.000).</li>
+        <li><b>Alleenstaandenbedrag</b> € 18.000 bij een toetsinkomen boven € 31.000.</li>
         <li><b>NHG-kostengrens</b> € 500.000, met energiebesparende voorzieningen € 530.000; borgtochtprovisie blijft 0,4%.</li>
-        <li><b>Ongewijzigd:</b> energielabel- en verduurzamingsbedragen, toetsrente 5% bij rentevast korter dan 10 jaar, NHG-beheernormen 2026.</li>
+        <li><b>NHG:</b> standaard energiebespaarbudget € 20.000 bij label E, F of G; extra beoordeling bij 4 of meer kinderen; nieuwe regels funderingsrisico.</li>
+       <li><b>Ongewijzigd:</b> energielabel- en verduurzamingsbedragen, toetsrente 5% bij rentevast korter dan 10 jaar.</li>
       </ul>
-      <p class="let27bron">Bron: Wijzigingsregeling hypothecair krediet 2027 (Stcrt. 2026, 38415). Uitkomsten blijven indicatief. <a href="{r or './'}max-hyp-2027/">Vergelijk 2026 en 2027 in MAX. HYP. 2027 →</a></p></div>
+      <p class="let27bron">Bron: Wijzigingsregeling hypothecair krediet 2027 (Stcrt. 2026, 38415). Uitkomsten blijven indicatief. <a href="{r or './'}max-hyp-2027/">Bereken in MAX. HYP. 2027 →</a></p></div>
   </div></section>
 </main>'''
     s = re.sub(r'<div class="hero-title".*?</div>\s*', '', s, count=1, flags=re.S)

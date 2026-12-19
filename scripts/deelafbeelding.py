@@ -88,7 +88,7 @@ def maak(titel, ondertitel, rubriek, pad):
     fb = font('InterDisplay-Bold.otf', 30)
     d.text((72, H - 59), 'adviseurstools.nl', font=fb, fill=NAVY)
     fs = font('Inter-SemiBold.otf', 24)
-    rechts = 'Gratis rekentools · normen 2026 en 2027'
+    rechts = 'Gratis rekentools · normen 2027'
     d.text((W - 72 - d.textlength(rechts, font=fs), H - 54), rechts, font=fs, fill=NAVY)
     os.makedirs(os.path.dirname(pad), exist_ok=True)
     im.quantize(colors=128, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).save(pad, optimize=True)

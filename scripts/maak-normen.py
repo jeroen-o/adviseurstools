@@ -95,6 +95,11 @@ def main():
             'nhg': n['nhg'][jaar], 'nhg_beheer': beheer_jaar(n, jaar), 'pensioentoets': n.get('pensioentoets'), 'fiscaal': n['fiscaal'].get(jaar) or n['fiscaal'][max(n['fiscaal'])],
         }
         open(os.path.join(ROOT, 'api', f'normen-{jaar}.json'), 'w', encoding='utf-8').write(compact(sub))
+    # api/normen-<jaar>.json van een normjaar dat niet meer in normen.json staat (bv. 2026) verwijderen
+    for oud in glob.glob(os.path.join(ROOT, 'api', 'normen-[0-9][0-9][0-9][0-9].json')):
+        if os.path.basename(oud)[7:11] not in n['leennormen']['financieringslast']:
+            os.remove(oud)
+            print('verwijderd: api/' + os.path.basename(oud))
     lib = open(LIB, encoding='utf-8').read().replace('/*@DATA*/null', compact(n))
     open(os.path.join(ROOT, 'assets', 'normen.js'), 'w', encoding='utf-8').write(lib)
     blok = re.compile(r'(<script id="at-normen">)(.*?)(</script>)', re.S)
